@@ -26,14 +26,14 @@ local function create_claude_dev_layout(window, pane)
 	-- 这样右上占据 20% 总宽度，右下占据 20% 总宽度
 	local right_bottom_pane = right_top_pane:split({
 		direction = "Bottom",
-		size = 0.5,
+		size = 0.8,
 	})
 
 	-- 3. (可选) 自动设置标题和发送初始命令
 	tab:set_title("🤖 Claude Dev")
 
 	-- 左侧通常打开编辑器
-	-- left_pane:send_text("nvim .\n")
+	left_pane:send_text("nvim .\n")
 
 	-- 右上用于运行命令 (如 bun run dev)
 	right_top_pane:send_text("# Run commands here\n")
@@ -83,7 +83,12 @@ config.keys = {
 		mods = "CMD",
 		action = wezterm.action.ToggleFullScreen,
 	},
-
+	-- 显式禁用 Option + Enter（Meta + Enter），解决 Claude Code 快捷键冲突的问题
+	{
+		key = "Enter",
+		mods = "OPT",
+		action = wezterm.action.DisableDefaultAssignment,
+	},
 	-- 窗格缩放
 	{
 		key = "z",
