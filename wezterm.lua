@@ -102,6 +102,12 @@ config.keys = {
 		mods = "LEADER",
 		action = wezterm.action_callback(create_claude_dev_layout),
 	},
+	-- 进入复制模式
+	{
+		key = "[",
+		mods = "LEADER",
+		action = wezterm.action.ActivateCopyMode,
+	},
 }
 
 -- 调整分屏大小
@@ -148,5 +154,15 @@ wezterm.on("update-status", function(window, pane)
 		{ Text = date .. "  " },
 	}))
 end)
+
+-- 鼠标绑定
+config.mouse_bindings = {
+	-- CMD + 左键拖动：选择文本（覆盖默认的窗口拖动）
+	{
+		event = { Drag = { streak = 1, button = "Left" } },
+		mods = "CMD",
+		action = wezterm.action.ExtendSelectionToMouseCursor("Cell"),
+	},
+}
 
 return config
