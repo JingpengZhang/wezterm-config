@@ -3,8 +3,12 @@ local config = wezterm.config_builder()
 
 config.font_size = 16.0
 
+-- 调试用：在事件日志中显示按键事件
+-- 按 Cmd+Shift+L 或运行 `wezterm cli spawn` 打开 debug overlay 查看
+config.debug_key_events = true
+
 -- 隐藏标题栏
-config.window_decorations = "RESIZE"
+-- config.window_decorations = "RESIZE"
 
 -- 开启 Tab Bar
 config.enable_tab_bar = true
@@ -44,17 +48,41 @@ end
 
 -- 快捷键
 config.keys = {
-	-- 垂直拆分
+	-- 从右侧新建左右分屏
 	{
-		key = "v",
-		mods = "LEADER",
-		action = wezterm.action.SplitHorizontal({ domain = "CurrentPaneDomain" }),
+		key = "RightArrow",
+		mods = "CTRL|SHIFT",
+		action = wezterm.action.SplitPane({
+			direction = "Right",
+			size = { Percent = 50 },
+		}),
 	},
-	-- 水平拆分
+	-- 从左侧新建左右分屏
 	{
-		key = "s",
-		mods = "LEADER",
-		action = wezterm.action.SplitVertical({ domain = "CurrentPaneDomain" }),
+		key = "LeftArrow",
+		mods = "CTRL|SHIFT",
+		action = wezterm.action.SplitPane({
+			direction = "Left",
+			size = { Percent = 50 },
+		}),
+	},
+	-- 从下方新建上下分屏
+	{
+		key = "DownArrow",
+		mods = "CTRL|SHIFT",
+		action = wezterm.action.SplitPane({
+			direction = "Down",
+			size = { Percent = 50 },
+		}),
+	},
+	-- 从上方新建上下分屏
+	{
+		key = "UpArrow",
+		mods = "CTRL|SHIFT",
+		action = wezterm.action.SplitPane({
+			direction = "Up",
+			size = { Percent = 50 },
+		}),
 	},
 	-- 切换窗格
 	{
@@ -146,7 +174,7 @@ wezterm.on("update-status", function(window, pane)
 
 	-- 4. 最终渲染
 	window:set_right_status(wezterm.format({
-		{ Foreground = { AnsiColor = "Faint" } },
+		{ Foreground = { AnsiColor = "Grey" } },
 		{ Text = cwd .. "  " },
 		{ Foreground = { AnsiColor = "Yellow" } },
 		{ Text = battery_info .. "  " },
