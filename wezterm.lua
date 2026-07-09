@@ -16,6 +16,42 @@ config.enable_tab_bar = true
 -- 热键前缀
 config.leader = { key = "b", mods = "CTRL", timeout_milliseconds = 1000 }
 
+-- 面板分割线颜色
+config.colors = {
+  split = "#228b22",
+}
+
+-- 分割线加粗（同时会影响下划线等线条粗细）
+config.underline_thickness = "2px"
+
+-- Tab Bar 样式：保留原生 fancy，只改标题栏配色
+config.use_fancy_tab_bar = true
+config.tab_max_width = 28
+config.show_tab_index_in_tab_bar = false
+config.hide_tab_bar_if_only_one_tab = true
+
+config.window_frame = {
+	active_titlebar_bg = "#1a1b26",
+	inactive_titlebar_bg = "#1a1b26",
+}
+
+config.colors.tab_bar = {
+	background = "#1a1b26",
+	inactive_tab_edge = "#575757",
+}
+
+-- 自定义 Tab 标题：显示序号 + 缩短标题
+wezterm.on("format-tab-title", function(tab, tabs, panes, config, hover, max_width)
+	local index = tab.tab_index + 1
+	local title = tab.active_pane.title
+	if #title > 20 then
+		title = title:sub(1, 18) .. "…"
+	end
+	return {
+		{ Text = " " .. index .. ": " .. title .. " " },
+	}
+end)
+
 local function create_claude_dev_layout(window, pane)
 	-- 1. 首先向右拆分，左侧保留 60%
 	-- 这里 size = 0.4 指的是右侧新生成的窗格占据剩余的 40%
@@ -136,6 +172,37 @@ config.keys = {
 		mods = "LEADER",
 		action = wezterm.action.ActivateCopyMode,
 	},
+	-- workspace 切换
+	{
+		key = "w",
+		mods = "LEADER",
+		action = wezterm.action.ShowLauncherArgs({ flags = "WORKSPACES" }),
+	},
+	{
+		key = "W",
+		mods = "LEADER",
+		action = wezterm.action.PromptInputLine({
+			description = wezterm.format({
+				{ Attribute = { Intensity = "Bold" } },
+				{ Text = "Enter name for new workspace" },
+			}),
+			action = wezterm.action_callback(function(window, pane, line)
+				if line then
+					window:perform_action(wezterm.action.SwitchToWorkspace({ name = line }), pane)
+				end
+			end),
+		}),
+	},
+	{
+		key = "n",
+		mods = "LEADER",
+		action = wezterm.action.SwitchWorkspaceRelative(1),
+	},
+	{
+		key = "p",
+		mods = "LEADER",
+		action = wezterm.action.SwitchWorkspaceRelative(-1),
+	},
 }
 
 -- 调整分屏大小
@@ -150,37 +217,74 @@ for i = 1, 4 do
 	})
 end
 
--- 状态栏配置
+-- 状态栏配置（workspace / cwd / time / battery，含错误兜底）
 wezterm.on("update-status", function(window, pane)
-	-- 1. 时间显示 (确保格式正确)
-	local date = wezterm.strftime("%H:%M:%S")
+	local ok, status = pcall(function()
+		local nf = wezterm.nerdfonts
+		local divider = "  │  "
 
-	-- 2. 电池电量 (增加保底逻辑)
-	local battery_info = "🔌 AC" -- 默认显示插电状态
-	local batteries = wezterm.battery_info()
-	if batteries and #batteries > 0 then
-		for _, b in ipairs(batteries) do
-			battery_info = string.format("🔋 %.0f%%", b.state_of_charge * 100)
+		-- workspace（图标不存在时回退到 ◈）
+		local workspace = window:active_workspace()
+		local workspace_icon = nf.fa_layer_group or nf.cod_layers or nf.cod_workspace_trusted or "◈"
+
+		-- 当前工作目录，只保留最后两级
+		local cwd = "~"
+		local cwd_uri = pane:get_current_working_dir()
+		if cwd_uri then
+			local path = cwd_uri.file_path:gsub(os.getenv("HOME") or "", "~")
+			cwd = path:match("([^/]+/[^/]+)$") or path
 		end
-	end
 
-	-- 3. 当前工作目录 (增加 nil 检查)
-	local cwd = "📁 ~"
-	local cwd_uri = pane:get_current_working_dir()
-	if cwd_uri then
-		local path = cwd_uri.file_path
-		cwd = "📁 " .. path:gsub(os.getenv("HOME") or "", "~")
-	end
+		-- 日期 + 星期 + 时间
+		local date = wezterm.strftime("%a %m-%d %H:%M:%S")
 
-	-- 4. 最终渲染
-	window:set_right_status(wezterm.format({
-		{ Foreground = { AnsiColor = "Grey" } },
-		{ Text = cwd .. "  " },
-		{ Foreground = { AnsiColor = "Yellow" } },
-		{ Text = battery_info .. "  " },
-		{ Foreground = { AnsiColor = "Blue" } },
-		{ Text = date .. "  " },
-	}))
+		-- 电量：最右侧
+		local battery_icon = nf.fa_plug
+		local battery_text = "AC"
+		local battery_color = "#9ca3af"
+		local batteries = wezterm.battery_info()
+		if batteries and #batteries > 0 then
+			local b = batteries[1]
+			local pct = b.state_of_charge * 100
+			if b.state == "Charging" then
+				battery_icon = nf.fa_bolt
+				battery_color = "#facc15"
+			elseif pct <= 20 then
+				battery_icon = nf.fa_battery_empty
+				battery_color = "#f87171"
+			elseif pct < 50 then
+				battery_icon = nf.fa_battery_quarter
+				battery_color = "#facc15"
+			else
+				battery_icon = nf.fa_battery_full
+				battery_color = "#4ade80"
+			end
+			battery_text = string.format("%.0f%%", pct)
+		end
+
+		return wezterm.format({
+			{ Foreground = { Color = "#c084fc" } },
+			{ Text = "  " .. workspace_icon .. "  " .. workspace .. "  " },
+			{ Foreground = { Color = "#4b5563" } },
+			{ Text = divider },
+			{ Foreground = { Color = "#7dd3fc" } },
+			{ Text = "  " .. nf.cod_folder_opened .. "  " .. cwd .. "  " },
+			{ Foreground = { Color = "#4b5563" } },
+			{ Text = divider },
+			{ Foreground = { Color = "#ffffff" } },
+			{ Text = "  " .. nf.fa_clock_o .. "  " .. date .. "  " },
+			{ Foreground = { Color = "#4b5563" } },
+			{ Text = divider },
+			{ Foreground = { Color = battery_color } },
+			{ Text = "  " .. battery_icon .. "  " .. battery_text .. "  " },
+		})
+	end)
+
+	if ok then
+		window:set_right_status(status)
+	else
+		window:set_right_status("status err: " .. tostring(status))
+	end
 end)
 
 -- 鼠标绑定
