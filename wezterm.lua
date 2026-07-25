@@ -1,17 +1,20 @@
 local wezterm = require("wezterm")
 local config = wezterm.config_builder()
 
-config.font_size = 16.0
+
+config.font_size = 14.0
+
+config.line_height = 1.2
 
 -- 调试用：在事件日志中显示按键事件
 -- 按 Cmd+Shift+L 或运行 `wezterm cli spawn` 打开 debug overlay 查看
 config.debug_key_events = true
 
 -- 隐藏标题栏
--- config.window_decorations = "RESIZE"
+config.window_decorations = "RESIZE"
 
 -- 开启 Tab Bar
-config.enable_tab_bar = true
+-- config.enable_tab_bar = true
 
 -- 热键前缀
 config.leader = { key = "b", mods = "CTRL", timeout_milliseconds = 1000 }
