@@ -120,27 +120,6 @@ config.keys = {
 			size = { Percent = 50 },
 		}),
 	},
-	-- 切换窗格
-	{
-		key = "h",
-		mods = "LEADER",
-		action = wezterm.action.ActivatePaneDirection("Left"),
-	},
-	{
-		key = "l",
-		mods = "LEADER",
-		action = wezterm.action.ActivatePaneDirection("Right"),
-	},
-	{
-		key = "k",
-		mods = "LEADER",
-		action = wezterm.action.ActivatePaneDirection("Up"),
-	},
-	{
-		key = "j",
-		mods = "LEADER",
-		action = wezterm.action.ActivatePaneDirection("Down"),
-	},
 	-- 切换全屏
 	{
 		key = "Enter",
@@ -204,6 +183,18 @@ config.keys = {
 		action = wezterm.action.SwitchWorkspaceRelative(-1),
 	},
 }
+
+-- 切换窗格：Ctrl + Cmd + 方向键
+for i = 1, 4 do
+	local dir = ({ "Left", "Right", "Up", "Down" })[i]
+	local key = ({ "LeftArrow", "RightArrow", "UpArrow", "DownArrow" })[i]
+
+	table.insert(config.keys, {
+		key = key,
+		mods = "CTRL|CMD",
+		action = wezterm.action.ActivatePaneDirection(dir),
+	})
+end
 
 -- 调整分屏大小
 for i = 1, 4 do
