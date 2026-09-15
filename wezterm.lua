@@ -43,9 +43,14 @@ config.underline_thickness = "2px"
 
 -- Tab Bar 样式：保留原生 fancy，只改标题栏配色
 config.use_fancy_tab_bar = true
-config.tab_max_width = 28
+-- 放宽上限，让"列出所有窗格"的标题有足够空间
+-- 实际每个窗格分到多少字符由下面的 format-tab-title 按可用宽度动态算
+-- 设得足够大 = "尽量占满 tab 栏可用宽度"，窗口不够宽时会被窗口宽度自然限制住
+config.tab_max_width = 400
 config.show_tab_index_in_tab_bar = false
-config.hide_tab_bar_if_only_one_tab = true
+-- 必须常显：你的场景是「单 tab 多 pane」，若只在一个 tab 时隐藏，
+-- 焦点指示器就没地方显示了
+config.hide_tab_bar_if_only_one_tab = false
 
 config.window_frame = {
 	active_titlebar_bg = "#1a1b26",
@@ -57,15 +62,162 @@ config.colors.tab_bar = {
 	inactive_tab_edge = "#575757",
 }
 
--- 自定义 Tab 标题：显示序号 + 缩短标题
+-- 单个码点的显示宽度：CJK / 全角 / emoji 在终端里占 2 列
+local function codepoint_width(cp)
+	if cp >= 0x1F300 and cp <= 0x1FAFF then
+		return 2 -- emoji
+	elseif cp >= 0x1100 and cp <= 0x115F then
+		return 2 -- 谚文字母
+	elseif cp >= 0x2E80 and cp <= 0xA4CF then
+		return 2 -- CJK 部首 / 假名 / 汉字 / 彝文
+	elseif cp >= 0xAC00 and cp <= 0xD7A3 then
+		return 2 -- 谚文音节
+	elseif cp >= 0xF900 and cp <= 0xFAFF then
+		return 2 -- CJK 兼容
+	elseif cp >= 0xFE30 and cp <= 0xFE6F then
+		return 2 -- CJK 兼容形式
+	elseif cp >= 0xFF00 and cp <= 0xFF60 then
+		return 2 -- 全角字符
+	elseif cp >= 0x20000 then
+		return 2 -- CJK 扩展
+	end
+	return 1
+end
+
+-- 逐个返回 UTF-8 码点（同时给出原始字节片段，便于原样拼回）
+local function utf8_chars(s)
+	local i = 1
+	return function()
+		if i > #s then
+			return nil
+		end
+		local b = s:byte(i)
+		local cp, len
+		if b < 0x80 then
+			cp, len = b, 1
+		elseif b < 0xE0 then
+			cp, len = b - 0xC0, 2
+		elseif b < 0xF0 then
+			cp, len = b - 0xE0, 3
+		else
+			cp, len = b - 0xF0, 4
+		end
+		if i + len - 1 > #s then
+			return nil -- 末尾残缺字节，丢弃
+		end
+		for k = 1, len - 1 do
+			cp = cp * 64 + s:byte(i + k) - 0x80
+		end
+		local out = s:sub(i, i + len - 1)
+		i = i + len
+		return out, cp
+	end
+end
+
+local function display_width(s)
+	local total = 0
+	for _, cp in utf8_chars(s) do
+		total = total + codepoint_width(cp)
+	end
+	return total
+end
+
+-- 按「显示宽度」截断（不是按字节、也不是按码点）
+-- 后者对中文会翻倍算错，按字节则会把多字节字符切成乱码
+-- 返回截断结果和是否发生了截断
+local function truncate_width(s, max_cols)
+	local out, cols = {}, 0
+	for ch, cp in utf8_chars(s) do
+		local w = codepoint_width(cp)
+		if cols + w > max_cols then
+			return table.concat(out), true
+		end
+		out[#out + 1] = ch
+		cols = cols + w
+	end
+	return table.concat(out), false
+end
+
+-- 自定义 Tab 标题：列出该 tab 下所有窗格，当前聚焦的那个反色高亮
+-- 这是「焦点指示器」：WezTerm 原生无法高亮当前窗格（详见 inactive_pane_hsb 处说明），
+-- 所以把焦点信息放到 tab 栏上，常驻可见、内容零改动
 wezterm.on("format-tab-title", function(tab, tabs, panes, config, hover, max_width)
-	local index = tab.tab_index + 1
-	local title = tab.active_pane.title
+	local ok, result = pcall(function()
+		local active = tab.active_pane
+		local active_id = active and active.pane_id
+
+		-- 优先用 pane_id 比对；不同版本字段名可能是 is_active / is_active_pane，都兜一下
+		local function pane_is_active(p)
+			if active_id ~= nil and p.pane_id ~= nil then
+				return p.pane_id == active_id
+			end
+			return p.is_active == true or p.is_active_pane == true
+		end
+
+		local list = tab.panes or {}
+		if #list == 0 then
+			return nil -- 拿不到窗格列表，交给下面的兜底分支
+		end
+
+		-- 把可用宽度「平分 + 铺满」：每个窗格固定占一段等宽的区域
+		-- 标题短就用空格补齐，这样段宽不随标题长短跳动，整条 tab 始终铺满可用宽度
+		-- 每段结构：[前导空格1][标记1: ◆或空格][标题区 title_cols][尾空格1] = title_cols + 3
+		-- 令段宽 seg = title_cols + 3，则要求 #list * seg <= avail
+		local prefix = " " .. (tab.tab_index + 1) .. ": "
+		local avail = (max_width or 80) - display_width(prefix)
+		local seg = math.floor(avail / #list)
+		if seg < 4 then
+			seg = 4 -- 实在太窄，平分不下，交给 tab 栏自己截断
+		end
+		local title_cols = seg - 3
+		if title_cols < 1 then
+			title_cols = 1
+		end
+
+		local out = {
+			{ Background = { Color = "#1a1b26" } },
+			{ Foreground = { Color = "#7dcfff" } },
+			{ Text = prefix },
+		}
+
+		for _, p in ipairs(list) do
+			local title = p.title or "?"
+			local truncated
+			-- 留 1 列给省略号
+			title, truncated = truncate_width(title, title_cols - 1)
+			if truncated then
+				title = title .. "…"
+			end
+			-- 标题不足段宽时用空格补齐，让每段严格等宽
+			local pad = title_cols - display_width(title)
+			local fill = pad > 0 and string.rep(" ", pad) or ""
+			if pane_is_active(p) then
+				table.insert(out, { Background = { Color = "#7aa2f7" } })
+				table.insert(out, { Foreground = { Color = "#1a1b26" } })
+				table.insert(out, { Attribute = { Intensity = "Bold" } })
+				table.insert(out, { Text = " ◆" .. title .. fill .. " " })
+				table.insert(out, { Attribute = { Intensity = "Normal" } })
+			else
+				table.insert(out, { Background = { Color = "#1a1b26" } })
+				table.insert(out, { Foreground = { Color = "#565f89" } })
+				table.insert(out, { Text = "  " .. title .. fill .. " " })
+			end
+		end
+
+		return out
+	end)
+
+	if ok and result then
+		return result
+	end
+
+	-- 兜底：字段不可用时退回原来的单标题显示，保证 tab 栏不会显示异常
+	local title = (tab.active_pane and tab.active_pane.title) or ""
 	if #title > 20 then
 		title = title:sub(1, 18) .. "…"
 	end
 	return {
-		{ Text = " " .. index .. ": " .. title .. " " },
+		{ Text = " " .. (tab.tab_index + 1) .. ": " .. title .. " " },
 	}
 end)
 
