@@ -410,27 +410,41 @@ wezterm.on("update-status", function(window, pane)
 		local date = wezterm.strftime("%a %m-%d %H:%M:%S")
 
 		-- 电量：最右侧
+		-- 坑：桌面 Mac（无电池）上 WezTerm 仍会返回一条 state="Empty"、
+		-- state_of_charge=NaN 的幽灵记录。NaN 与任何数比较都是 false，
+		-- 会一路穿过下面的区间判断落到 else 分支，格式化出来就是 "nan%"。
+		-- 所以必须先剔除 NaN，再挑第一条有效记录。
+		local function valid_pct(b)
+			local soc = b.state_of_charge
+			-- NaN 是唯一不等于自身的值，用它来判断
+			if type(soc) ~= "number" or soc ~= soc then
+				return nil
+			end
+			return math.max(0, math.min(100, soc * 100))
+		end
+
 		local battery_icon = nf.fa_plug
 		local battery_text = "AC"
 		local battery_color = "#9ca3af"
-		local batteries = wezterm.battery_info()
-		if batteries and #batteries > 0 then
-			local b = batteries[1]
-			local pct = b.state_of_charge * 100
-			if b.state == "Charging" then
-				battery_icon = nf.fa_bolt
-				battery_color = "#facc15"
-			elseif pct <= 20 then
-				battery_icon = nf.fa_battery_empty
-				battery_color = "#f87171"
-			elseif pct < 50 then
-				battery_icon = nf.fa_battery_quarter
-				battery_color = "#facc15"
-			else
-				battery_icon = nf.fa_battery_full
-				battery_color = "#4ade80"
+		for _, b in ipairs(wezterm.battery_info() or {}) do
+			local pct = valid_pct(b)
+			if pct then
+				if b.state == "Charging" then
+					battery_icon = nf.fa_bolt
+					battery_color = "#facc15"
+				elseif pct <= 20 then
+					battery_icon = nf.fa_battery_empty
+					battery_color = "#f87171"
+				elseif pct < 50 then
+					battery_icon = nf.fa_battery_quarter
+					battery_color = "#facc15"
+				else
+					battery_icon = nf.fa_battery_full
+					battery_color = "#4ade80"
+				end
+				battery_text = string.format("%.0f%%", pct)
+				break -- 多电池时只显示第一条有效的
 			end
-			battery_text = string.format("%.0f%%", pct)
 		end
 
 		return wezterm.format({
