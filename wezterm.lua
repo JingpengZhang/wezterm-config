@@ -21,6 +21,23 @@ config.colors = {
   split = "#228b22",
 }
 
+-- 非当前窗格不做任何视觉处理（1.0 = 保持不变）
+--
+-- 这里记录一次完整的调查结论，避免以后重复试错：
+-- 1. WezTerm 只能变换"非当前窗格"，没有 active_pane_hsb
+--    （实测该字段会被配置校验器拒绝；官方 Discussion #3337 也确认面板级无法覆盖配置）
+-- 2. 在近黑主题下，这套 HSB 乘法几乎无用武之地：
+--      降亮度 -> 背景本就贴近纯黑，没有变暗空间，而且会牺牲 agent 输出的可读性
+--      降饱和 -> 背景饱和度仅 ~0.12，乘几倍都还是灰的，看不出任何偏色
+--      提亮度 -> 确实有效，但结果是"非当前窗格更亮更显眼"，主次颠倒
+-- 3. 结论：窗格级视觉区分在 WezTerm 原生能力内走不通
+--    -> 改用 PaneSelect（LEADER + e）按需查看焦点，见下方快捷键
+config.inactive_pane_hsb = {
+	hue = 1.0,
+	saturation = 1.0,
+	brightness = 1.0,
+}
+
 -- 分割线加粗（同时会影响下划线等线条粗细）
 config.underline_thickness = "2px"
 
@@ -137,6 +154,17 @@ config.keys = {
 		key = "z",
 		mods = "LEADER",
 		action = wezterm.action.TogglePaneZoomState,
+	},
+	-- 窗格总览：带编号缩略图，方向键/数字选择跳转
+	-- 因为非当前窗格不再变暗，用它按需确认焦点在哪
+	{
+		key = "e",
+		mods = "LEADER",
+		action = wezterm.action.PaneSelect({
+			mode = "Activate",
+			alphabet = "1234567890",
+			show_pane_ids = true,
+		}),
 	},
 
 	-- claude code 开发布局
